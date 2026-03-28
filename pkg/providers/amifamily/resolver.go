@@ -87,6 +87,7 @@ type LaunchTemplate struct {
 	CapacityReservationType          v1.CapacityReservationType
 	CapacityReservationInterruptible bool
 	Tenancy                          string
+	NestedVirtualization             bool
 }
 
 // AMIFamily can be implemented to override the default logic for generating dynamic launch template parameters
@@ -319,6 +320,9 @@ func (r DefaultResolver) resolveLaunchTemplates(
 			CapacityReservationType:          capacityReservationType,
 			CapacityReservationInterruptible: capacityReservationInterruptible,
 			Tenancy:                          tenancyType,
+			NestedVirtualization:             lo.EveryBy(instanceTypes, func(it *cloudprovider.InstanceType) bool {
+				return nestedVirtualizationFamily(strings.Split(string(it.Name), ".")[0])
+			}),
 		}
 		if len(resolved.BlockDeviceMappings) == 0 {
 			resolved.BlockDeviceMappings = amiFamily.DefaultBlockDeviceMappings()
@@ -344,6 +348,22 @@ func RejectForbiddenLabels(labels map[string]string) map[string]string {
 		filteredLabels[label] = value
 	}
 	return filteredLabels
+}
+
+// nestedVirtualizationFamily returns true if the given instance family supports nested virtualization.
+// Nested virtualization is supported on 8th generation Intel-based instance types: c8i, m8i, r8i, and their flex variants.
+func nestedVirtualizationFamily(family string) bool {
+	switch family {
+	case "c8i", "m8i", "r8i":
+		return true
+	}
+	// flex variants (e.g. c8i.flex) share the same base family prefix
+	for _, prefix := range []string{"c8i", "m8i", "r8i"} {
+		if strings.HasPrefix(family, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func isRestrictedLabel(label string) bool {
